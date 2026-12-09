@@ -608,7 +608,10 @@ own_terminal() {  # own_terminal <pid>: true when that process works in this ins
 mt5_running() {
   local pid; pid="$(read_pid mt5)"
   pid_alive "$pid" && own_terminal "$pid" && return 0
-  for pid in $(pgrep -f '^terminal64\.exe /portable /config:mt5cfg\.ini' 2>/dev/null); do
+  # Any terminal64.exe that works in this instance's MT5 folder: after a LiveUpdate MT5 starts itself again as
+  # "C:\Program Files\MetaTrader 5\terminal64.exe /skipupdate:...", not with the command line we started. Looking only
+  # for our own command line took that restart for "the user closed the window" and stopped the runtime.
+  for pid in $(pgrep -f 'terminal64\.exe' 2>/dev/null); do
     if [ -n "$(proc_cwd "$pid")" ] && own_terminal "$pid"; then echo "$pid" >"$STATE/mt5.pid"; return 0; fi
   done
   return 1
@@ -974,8 +977,8 @@ cmd_supervise() {
       # the old behaviour). A crash (non-zero) is restarted below.
       local code=0 mpid; mpid="$(read_pid mt5)"
       if [ -n "$mpid" ]; then wait "$mpid" 2>/dev/null; code=$?; else code=127; fi
-      nap 5                                    # a LiveUpdate restart starts a new terminal
-      if mt5_running; then continue; fi
+      local n; for n in 1 2 3; do nap 5; mt5_running && break; done      # a LiveUpdate restart starts a new terminal (seen: 4 s later)
+      if mt5_running; then log "MT5 restarted itself (LiveUpdate): following the new terminal (pid $(read_pid mt5))"; continue; fi
       if [ "$code" = 0 ] && [ "${SMT5_MT5_ON_CLOSE:-stop}" != "restart" ]; then
         log "[stop] MT5 window closed by the user (exit 0): stopping the runtime"
         user_closed

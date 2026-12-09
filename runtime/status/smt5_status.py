@@ -61,6 +61,12 @@ API_TOKEN = os.environ.get("SMT5_API_TOKEN", "")
 DISPLAY = os.environ.get("SMT5_DISPLAY", "novnc")
 PROBE_INTERVAL = float(os.environ.get("SMT5_PROBE_INTERVAL", "20"))
 PROBE_TIMEOUT = float(os.environ.get("SMT5_PROBE_TIMEOUT", "60"))  # first initialize() under QEMU is slow
+# How long the probe's initialize() may wait for the terminal, in ms. A terminal that waits for its broker login makes
+# initialize() wait this whole time, and the bridge serves nothing else meanwhile (the MetaTrader5 package keeps
+# Python's lock): with MT5's own 60 s default a login sent by another client found the bridge blocked three times out
+# of four and gave up ("result expired"). Native Wine answers a signed-in terminal in under a second; QEMU keeps 60 s.
+PROBE_INIT_MS = int(os.environ.get("SMT5_PROBE_INIT_TIMEOUT_MS")
+                    or (5000 if os.environ.get("SMT5_WINE_FLAVOR") == "native" else PROBE_TIMEOUT * 1000))
 MAINTENANCE_TIMEOUT = float(os.environ.get("SMT5_MAINTENANCE_TIMEOUT", "90"))
 MIN_FREE_MB = int(os.environ.get("SMT5_MIN_FREE_MB", "512"))
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1", "[::1]"} | {
@@ -383,7 +389,7 @@ class BridgeProbe:
             t0 = time.monotonic()
             client.ping()
             latency_ms = (time.monotonic() - t0) * 1000.0
-            initialized = bool(client.initialize())
+            initialized = bool(client.initialize(timeout=PROBE_INIT_MS))
             ti = client.terminal_info() if initialized else None
             ai = client.account_info() if initialized else None
             result: Dict[str, Any] = {
